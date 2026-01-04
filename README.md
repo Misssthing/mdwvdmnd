@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# medewerkervandemaand.com
 
-## Getting Started
+Productieklare UGC-app voor nominaties van “medewerker van de maand”. Publieke feed + detailpagina’s, inzendformulier zonder account, moderatieflow, rapportages, anti-spam, SEO en juridische pagina’s.
 
-First, run the development server:
+## Stack
+- Next.js (App Router) + TypeScript
+- TailwindCSS v4 + shadcn/ui
+- Supabase (Postgres + Auth + Storage)
+- Zod + React Hook Form
+- sharp voor server-side image processing
 
+## Snel starten
+1) Install dependencies  
+```bash
+npm install
+```
+2) Zet `.env.local` op basis van `.env.example` (gebruik service role key alleen server-side):
+```
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
+SUPABASE_JWT_SECRET=...
+RATE_LIMIT_SALT=change-me
+SITE_URL=http://localhost:3000
+STORAGE_BUCKET=nominations
+ADMIN_SEED_EMAILS=admin@example.com,moderator@example.com
+```
+3) Migrations + seed uitvoeren (vereist Supabase CLI en een database URL):
+```bash
+supabase db push --db-url "$SUPABASE_DB_URL"
+supabase db execute --file ./db/seed/seed.sql --db-url "$SUPABASE_DB_URL"
+```
+4) Dev server:
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Kernfeatures
+- Publieke feed met zoek & maandfilter, detailpagina met signed image URLs.
+- Nominatieformulier: foto-upload (jpg/png/webp), compressie/resize → webp, honeypot, rate-limit (3 per 24h per IP-hash), keyword blocklist.
+- Moderatie: pending → approved/rejected, redactie, audit log, soft delete + storage cleanup.
+- Rapportages (open/closed), verwijderverzoeken (open/closed).
+- SEO: slug `/nominatie/{id}-{slug}`, sitemap.xml met alleen approved, robots.txt.
+- Juridisch: /privacy, /richtlijnen, /verwijderverzoek.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Supabase details
+- Tabellenschema: `db/migrations/001_init.sql` (nominations, reports, audit_log, removal_requests, admins + RLS policies).
+- Bucket `nominations` (private). Signed URLs voor alle foto’s; placeholders leven in `public/placeholders`.
+- RLS: publieke read alleen `status='approved' AND is_deleted=false`; inserts voor anon op nominations/reports/removal_requests; updates/deletes alleen admin/mod via `admins`-tabel en JWT email claim.
+- Admin detectie: voeg e-mails toe aan `admins` tabel (seedbestand bevat voorbeelden).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
+- `npm run dev` – development server
+- `npm run lint` – lint met Next/ESLint
+- `npm run test` – Vitest smoke tests
+- `npm run build` – productie build
 
-## Learn More
+## Tests
+Vitest smoke tests:
+- `tests/nominations.test.ts`: mockt storage/Supabase en test create-nomination flow (slug + insert call).
+- `tests/feed.test.tsx`: rendert feed page met mocked data.
 
-To learn more about Next.js, take a look at the following resources:
+## Anti-spam & privacy
+- IP’s worden nooit raw opgeslagen, alleen een salted SHA-256 hash (`RATE_LIMIT_SALT`).
+- Rate limit: max 3 inzendingen per 24 uur per IP-hash (DB + in-memory fallback).
+- Honeypot veld `website` op formulieren.
+- Keyword blocklist staat in `lib/nominations.ts`.
+- Signed URLs voor beelden; bucket is private.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Admin
+- Login via Supabase Auth (email/wachtwoord). Controle op e-mail in `admins`-tabel.
+- Dashboard: pending/approved/rejected, statuswissels, redactie, soft delete (ruimt storage op), report-queue open/closed, verwijderverzoeken open/closed.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Seeding
+- `db/seed/seed.sql` bevat 5 approved, 2 pending, 1 rejected nominatie + een report en verwijderverzoek.
+- Placeholderbeelden: `public/placeholders/*.svg`.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Deployment notities
+- Zet `SITE_URL` voor correcte sitemap/robots/share links.
+- Houd `SUPABASE_SERVICE_ROLE_KEY` server-side (env) en gebruik env-injectie bij deploy.
+- Verifieer dat bucket `nominations` bestaat (migration doet `insert ... on conflict do nothing`).
